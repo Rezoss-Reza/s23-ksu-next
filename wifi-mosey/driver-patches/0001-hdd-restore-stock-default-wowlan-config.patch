@@ -1,0 +1,30 @@
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
+@@ -396,6 +396,15 @@
+ 	.pattern_min_len = WOW_MIN_PATTERN_SIZE,
+ 	.pattern_max_len = WOW_MAX_PATTERN_SIZE,
+ };
++
++/*
++ * Stock Samsung 5.2.1.55D installs a default WoWLAN config. Without one,
++ * cfg80211 wiphy_suspend() calls cfg80211_leave_all() and every system
++ * suspend deauthenticates the STA (reason 3, locally generated).
++ */
++static const struct cfg80211_wowlan wowlan_config = {
++	.magic_pkt = true,
++};
+ #endif
+ 
+ static const struct category_info cinfo[MAX_SUPPORTED_CATEGORY] = {
+@@ -13028,6 +13037,11 @@
+ 	if (ucfg_pmo_get_suspend_mode(hdd_ctx->psoc) == PMO_SUSPEND_WOW) {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0))
+ 		wiphy->wowlan = &wowlan_support_reg_init;
++		/* cfg80211 owns and kfree()s wowlan_config: duplicate it. */
++		if (!wiphy->wowlan_config)
++			wiphy->wowlan_config = kmemdup(&wowlan_config,
++						       sizeof(wowlan_config),
++						       GFP_KERNEL);
+ #else
+ 		wiphy->wowlan.flags = WIPHY_WOWLAN_ANY |
+ 				      WIPHY_WOWLAN_MAGIC_PKT |

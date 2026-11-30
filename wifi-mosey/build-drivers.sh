@@ -11,6 +11,9 @@ export PATH="$CLANG_DIR/bin:$PATH" CCACHE_DISABLE=1
 [[ -x "$CLANG_DIR/bin/clang" && -s "$KOUT/Module.symvers" && -s "$KOUT/.config" && -s "$KOUT/arch/arm64/boot/Image" ]]
 TASK_WORK=$(mktemp -d /tmp/wifi-mosey-ci.XXXXXX)
 tar -xzf "$PACKAGE/driver-source.tar.gz" -C "$TASK_WORK"
+# Stock Samsung HDD installs a default WoWLAN config; without it cfg80211
+# deauthenticates the STA on every system suspend (random Wi-Fi drops).
+patch --batch --fuzz=0 -p1 -d "$TASK_WORK/wlan-driver" < "$PACKAGE/driver-patches/0001-hdd-restore-stock-default-wowlan-config.patch"
 case "${WIFI7_DIAGNOSTICS:-false}" in
   true)
     patch --batch --fuzz=0 -p1 -d "$TASK_WORK/wlan-driver" < "$PACKAGE/diagnostics/0001-log-wifi7-capability-gates.patch"
@@ -78,5 +81,6 @@ hashfile=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 manifest={'kernel_image_sha256':hashfile(image),'kernel_release':sys.argv[3], 'modules':{n:hashfile(dest/n) for n in names},'compiler':subprocess.check_output(['clang','--version'],text=True).splitlines()[0]}
 manifest['wifi7_diagnostics'] = os.environ.get('WIFI7_DIAGNOSTICS', 'false') == 'true'
 manifest['mhi_link_speed_clamp'] = os.environ.get('MHI_LINK_SPEED_CLAMP', 'true') == 'true'
+manifest['default_wowlan_config'] = True
 (dest/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 PY
