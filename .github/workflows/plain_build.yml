@@ -32,9 +32,30 @@ jobs:
           sudo apt install -y \
           bc bison flex build-essential git curl \
           libelf-dev libssl-dev lz4 \
-          pahole dwarves cpio \
+          cmake libdw-dev cpio \
           python3 python-is-python3 \
           tar perl zip zlib1g-dev
+      - name: Build pinned pahole (v1.24)
+        # The distro pahole (1.31 on ubuntu-26.04) makes 5.15's pahole-flags.sh add
+        # --skip_encoding_btf_inconsistent_proto and emits a truncated vmlinux BTF
+        # (~18.6k FUNC vs ~62k stock), which breaks BTF-validating LKMs such as
+        # KernelSU Next's susfs_guard_lkm (fsnotify_* FUNCs missing -> -ENOENT).
+        # v1.24 stays below that flag threshold and is closest to Samsung's 1.23.
+        run: |
+          set -euxo pipefail
+          sudo apt remove -y pahole dwarves || true
+          git clone --depth 1 -b v1.24 --recurse-submodules --shallow-submodules \
+            https://github.com/acmel/dwarves.git /tmp/pahole
+          cmake -S /tmp/pahole -B /tmp/pahole/build \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -D__LIB=lib -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_C_FLAGS="-Wno-error"
+          make -C /tmp/pahole/build -j"$(nproc)"
+          sudo make -C /tmp/pahole/build install
+          sudo ldconfig
+          hash -r
+          command -v pahole
+          test "$(pahole --version)" = "v1.24"
       - name: Clone source with Merge if needed
         run: |
           set -euxo pipefail
@@ -148,6 +169,10 @@ jobs:
           DIAGNOSTIC_PID=$!
           trap 'kill "$DIAGNOSTIC_PID" 2>/dev/null || true' EXIT
           ./scripts/build.sh 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+      - name: Verify vmlinux BTF completeness
+        run: |
+          set -euxo pipefail
+          python3 "$GITHUB_WORKSPACE/.github/scripts/check_btf.py" kernel/out/vmlinux
       - name: Build experimental Wi-Fi and Mosey kernel modules
         env:
           WIFI7_DIAGNOSTICS: ${{ inputs.wifi7_diagnostics && 'true' || 'false' }}
